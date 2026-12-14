@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f7f5f0;
+  --surface: #fffefa;
+  --surface-muted: #efede7;
+  --foreground: #1c303a;
+  --muted: #5e6d71;
+  --primary: #173c50;
+  --primary-strong: #0e2d3d;
+  --accent: #246f6a;
+  --accent-soft: #e0eeea;
+  --border: #dedfd9;
+  --contrast-bg: #173c50;
+  --contrast-fg: #f7f5f0;
+  --contrast-muted: #d0dcda;
+  --contrast-border: #456272;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --background: #101a20;
+  --surface: #17252b;
+  --surface-muted: #1d2d33;
+  --foreground: #f2f1eb;
+  --muted: #adb8b6;
+  --primary: #87b9b1;
+  --primary-strong: #a3ccc4;
+  --accent: #87c4b8;
+  --accent-soft: #223b3c;
+  --border: #304047;
+  --contrast-bg: #0a1318;
+  --contrast-fg: #f2f1eb;
+  --contrast-muted: #adb8b6;
+  --contrast-border: #304047;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), sans-serif;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+button, a { -webkit-tap-highlight-color: transparent; }
+::selection { background: var(--accent-soft); color: var(--foreground); }
+.page-shell { width: min(100% - 64px, 1280px); margin-inline: auto; }
+.font-editorial { font-family: Georgia, "Times New Roman", serif; }
+.photo-frame { background: var(--surface-muted); }
+.contrast-section { --accent: #9bd4c7; background: var(--contrast-bg); color: var(--contrast-fg); }
+.carousel-scrim-left { background: linear-gradient(90deg, rgb(10 30 39 / 88%) 0%, rgb(10 30 39 / 58%) 54%, rgb(10 30 39 / 5%) 100%); }
+.carousel-scrim-bottom { background: linear-gradient(0deg, rgb(10 30 39 / 90%) 0%, rgb(10 30 39 / 58%) 46%, rgb(10 30 39 / 4%) 100%); }
+.focus-ring:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.on-primary { color: #ffffff; }
+:root.dark .on-primary { color: #0c1823; }
+@media (max-width: 639px) { .page-shell { width: min(100% - 36px, 1280px); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
