@@ -1,324 +1,564 @@
 "use client";
 
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
-import { useEffect, useMemo, useRef } from "react";
-import { useThree } from "@react-three/fiber";
-import type { MotionValue } from "motion/react";
-import * as THREE from "three";
+import { useGLTF } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef } from "react";
+import type { MutableRefObject } from "react";
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  LatheGeometry,
+  Mesh,
+  MeshBasicMaterial,
+  Material,
+  MeshPhysicalMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Vector2,
+  Vector3,
+} from "three";
+import type { GLTF } from "three-stdlib";
 
-type LabStoryCanvasProps = {
-  progress: MotionValue<number>;
+const BASE_Y = -0.16;
+const TUBE_CENTER_Y = 0.05075;
+const STAGE_CENTER_Y = BASE_Y + 0.2283;
+const TUBE_URL = "/models/blood-tube.glb";
+const SLIDE_URL = "/models/glass-slide.glb";
+const MICROSCOPE_URL = "/models/microscope.glb";
+const RACK_URL = "/models/additional-assets/blood-collection-tubes-rack.glb";
+
+type ProgressRef = MutableRefObject<number>;
+type InvalidateRef = MutableRefObject<(() => void) | null>;
+
+interface LabStoryCanvasProps {
+  progressRef: ProgressRef;
+  invalidateRef: InvalidateRef;
   dark: boolean;
-};
-
-const smooth = (from: number, to: number, value: number) => {
-  const t = THREE.MathUtils.clamp((value - from) / (to - from), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-
-function SpecimenTube() {
-  const tubeProfile = useMemo(() => [
-    new THREE.Vector2(0.02, -1.13),
-    new THREE.Vector2(0.16, -1.12),
-    new THREE.Vector2(0.25, -1.03),
-    new THREE.Vector2(0.27, -0.9),
-    new THREE.Vector2(0.27, 0.65),
-    new THREE.Vector2(0.3, 0.69),
-    new THREE.Vector2(0.3, 0.74),
-    new THREE.Vector2(0.24, 0.74),
-    new THREE.Vector2(0.23, -0.88),
-    new THREE.Vector2(0.17, -0.98),
-    new THREE.Vector2(0.02, -0.98),
-  ], []);
-
-  return (
-    <group>
-      <mesh>
-        <latheGeometry args={[tubeProfile, 40]} />
-        <meshPhysicalMaterial color="#d7f1ed" transparent opacity={0.32} transmission={0.58} roughness={0.12} thickness={0.45} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh position={[0, -0.45, 0]}>
-        <cylinderGeometry args={[0.225, 0.235, 0.94, 32, 1]} />
-        <meshPhysicalMaterial color="#a43d4d" roughness={0.24} metalness={0.03} />
-      </mesh>
-      <mesh position={[0, 0.02, 0]} scale={[0.22, 0.035, 0.22]}>
-        <sphereGeometry args={[1, 24, 16]} />
-        <meshStandardMaterial color="#bd6671" roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 0.86, 0]}>
-        <cylinderGeometry args={[0.32, 0.32, 0.3, 32]} />
-        <meshStandardMaterial color="#244c5d" roughness={0.35} metalness={0.18} />
-      </mesh>
-      <mesh position={[0, 0.68, 0]}>
-        <cylinderGeometry args={[0.31, 0.31, 0.055, 32]} />
-        <meshStandardMaterial color="#6a9995" roughness={0.3} metalness={0.12} />
-      </mesh>
-      <mesh position={[0.13, -0.2, 0.25]}>
-        <boxGeometry args={[0.018, 0.34, 0.012]} />
-        <meshBasicMaterial color="#8fc1b6" />
-      </mesh>
-    </group>
-  );
 }
 
-function SampleSlide() {
-  const slide = useRef<THREE.Group>(null);
-  return (
-    <group ref={slide} position={[0.48, -1.03, 0.25]} rotation={[0.02, -0.08, 0.04]}>
-      <mesh>
-        <boxGeometry args={[1.45, 0.07, 0.58]} />
-        <meshPhysicalMaterial color="#d9eeeb" transparent opacity={0.73} transmission={0.25} roughness={0.16} />
-      </mesh>
-      <mesh position={[0.05, 0.045, 0]}>
-        <boxGeometry args={[0.36, 0.018, 0.2]} />
-        <meshStandardMaterial color="#9b4b58" roughness={0.32} />
-      </mesh>
-      <mesh position={[0.06, 0.063, 0]} scale={[0.17, 0.025, 0.085]}>
-        <sphereGeometry args={[1, 24, 16]} />
-        <meshStandardMaterial color="#c2747b" roughness={0.28} />
-      </mesh>
-      <mesh position={[-0.49, 0.04, 0.21]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.055, 0.009, 8, 24]} />
-        <meshStandardMaterial color="#78a7a1" metalness={0.2} roughness={0.25} />
-      </mesh>
-    </group>
-  );
+interface StoryAssets {
+  microscope: Group;
+  tube: Group;
+  slide: Group;
+  rack: Group;
 }
 
-function MicroscopeModel() {
-  const armPath = useMemo(() => {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.45, -0.75, -0.16),
-      new THREE.Vector3(0.46, -0.3, -0.16),
-      new THREE.Vector3(0.42, 0.25, -0.16),
-      new THREE.Vector3(0.22, 0.67, -0.16),
-      new THREE.Vector3(-0.1, 0.79, -0.16),
-    ]);
-    return new THREE.TubeGeometry(curve, 32, 0.14, 12, false);
+interface FadingMaterial {
+  material: Material;
+  opacity: number;
+  transparent: boolean;
+  depthWrite: boolean;
+}
+
+function clonedScene(gltf: GLTF) {
+  const clone = gltf.scene.clone(true);
+  clone.traverse((node) => {
+    if (node instanceof Mesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+  return clone;
+}
+
+function cloneFadingMaterials(root: Group) {
+  const fadingMaterials: FadingMaterial[] = [];
+  root.traverse((node) => {
+    if (!(node instanceof Mesh)) return;
+    const source = Array.isArray(node.material) ? node.material : [node.material];
+    const clones = source.map((material) => {
+      const clone = material.clone();
+      const fadingMaterial = {
+        material: clone,
+        opacity: clone.opacity,
+        transparent: clone.transparent,
+        depthWrite: clone.depthWrite,
+      };
+      fadingMaterials.push(fadingMaterial);
+      return clone;
+    });
+    node.material = Array.isArray(node.material) ? clones : clones[0];
+  });
+  return fadingMaterials;
+}
+
+function setFadingMaterialsOpacity(materials: FadingMaterial[], opacity: number) {
+  const amount = Math.max(0, Math.min(1, opacity));
+  materials.forEach(({ material, opacity: baseOpacity, transparent, depthWrite }) => {
+    material.opacity = baseOpacity * amount;
+    const nextTransparent = transparent || amount < 0.999;
+    if (material.transparent !== nextTransparent) {
+      material.transparent = nextTransparent;
+      material.needsUpdate = true;
+    }
+    material.depthWrite = amount < 0.999 ? false : depthWrite;
+  });
+}
+
+function smooth(from: number, to: number, value: number) {
+  const x = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return x * x * (3 - 2 * x);
+}
+
+function mix(from: number, to: number, amount: number) {
+  return from + (to - from) * amount;
+}
+
+function findPart(root: Object3D | null, names: string[]) {
+  if (!root) return null;
+  const wanted = new Set(names.map((name) => name.toLowerCase().replace(/[^a-z0-9]/g, "")));
+  let result: Object3D | null = null;
+  root.traverse((node) => {
+    if (!result && wanted.has(node.name.toLowerCase().replace(/[^a-z0-9]/g, ""))) result = node;
+  });
+  return result as Object3D | null;
+}
+
+function SampleStream({ streamRef }: { streamRef: MutableRefObject<Mesh | null> }) {
+  const geometry = useMemo(() => {
+    const rings = 38;
+    const radialSegments = 9;
+    const positions = new Float32Array((rings + 1) * radialSegments * 3);
+    const indices: number[] = [];
+    for (let ring = 0; ring < rings; ring += 1) {
+      for (let radial = 0; radial < radialSegments; radial += 1) {
+        const a = ring * radialSegments + radial;
+        const b = ring * radialSegments + ((radial + 1) % radialSegments);
+        const c = (ring + 1) * radialSegments + radial;
+        const d = (ring + 1) * radialSegments + ((radial + 1) % radialSegments);
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const buffer = new BufferGeometry();
+    buffer.setAttribute("position", new BufferAttribute(positions, 3));
+    buffer.setIndex(indices);
+    buffer.setDrawRange(0, 0);
+    return buffer;
   }, []);
 
-  return (
-    <group position={[0, -0.1, -0.42]} scale={0.94}>
-      <mesh position={[0, -0.98, 0]}>
-        <boxGeometry args={[1.68, 0.22, 0.86]} />
-        <meshStandardMaterial color="#173c50" metalness={0.54} roughness={0.28} />
-      </mesh>
-      <mesh position={[-0.53, -0.91, 0.01]} rotation={[0, 0, -0.28]}>
-        <boxGeometry args={[0.72, 0.16, 0.84]} />
-        <meshStandardMaterial color="#285c69" metalness={0.4} roughness={0.3} />
-      </mesh>
-      <mesh geometry={armPath}>
-        <meshStandardMaterial color="#246f6a" metalness={0.46} roughness={0.25} />
-      </mesh>
-      <mesh position={[-0.4, 1.04, -0.16]} rotation={[0, 0, 0.42]}>
-        <cylinderGeometry args={[0.15, 0.18, 0.76, 32]} />
-        <meshStandardMaterial color="#183d50" metalness={0.56} roughness={0.22} />
-      </mesh>
-      <mesh position={[-0.56, 1.38, -0.16]} rotation={[0, 0, 0.42]}>
-        <cylinderGeometry args={[0.2, 0.18, 0.12, 32]} />
-        <meshStandardMaterial color="#6e9f96" metalness={0.3} roughness={0.24} />
-      </mesh>
-      <mesh position={[0.17, 0.22, 0.02]} rotation={[0, 0, -0.18]}>
-        <cylinderGeometry args={[0.29, 0.34, 0.2, 32]} />
-        <meshStandardMaterial color="#92bcb3" metalness={0.38} roughness={0.22} />
-      </mesh>
-      <mesh position={[0.17, -0.13, 0.02]}>
-        <cylinderGeometry args={[0.08, 0.11, 0.58, 24]} />
-        <meshStandardMaterial color="#294a5a" metalness={0.6} roughness={0.22} />
-      </mesh>
-      <mesh position={[0.17, -0.46, 0.02]}>
-        <cylinderGeometry args={[0.07, 0.045, 0.18, 24]} />
-        <meshStandardMaterial color="#79aaa2" metalness={0.45} roughness={0.2} />
-      </mesh>
-      <mesh position={[0.05, -0.23, 0.06]}>
-        <cylinderGeometry args={[0.06, 0.04, 0.31, 24]} />
-        <meshStandardMaterial color="#aac6c0" metalness={0.42} roughness={0.2} />
-      </mesh>
-      <mesh position={[-0.11, -0.47, 0.03]} rotation={[0, 0, 0.18]}>
-        <cylinderGeometry args={[0.075, 0.05, 0.2, 24]} />
-        <meshStandardMaterial color="#79aaa2" metalness={0.4} roughness={0.22} />
-      </mesh>
-      <mesh position={[0.12, -0.7, 0.18]}>
-        <boxGeometry args={[1.05, 0.11, 0.72]} />
-        <meshStandardMaterial color="#628f88" metalness={0.34} roughness={0.28} />
-      </mesh>
-      <mesh position={[0.7, -0.28, 0.02]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.27, 0.27, 0.14, 32]} />
-        <meshStandardMaterial color="#6f9d95" metalness={0.38} roughness={0.25} />
-      </mesh>
-      <mesh position={[0.7, -0.28, -0.12]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.1, 0.1, 0.11, 24]} />
-        <meshStandardMaterial color="#193c4d" metalness={0.5} roughness={0.26} />
-      </mesh>
-      <mesh position={[0.4, -0.8, 0.27]}>
-        <boxGeometry args={[0.55, 0.035, 0.025]} />
-        <meshBasicMaterial color="#f0f0dc" />
-      </mesh>
-    </group>
-  );
+  const material = useMemo(() => new MeshPhysicalMaterial({
+    color: "#8d1826",
+    roughness: 0.22,
+    metalness: 0,
+    transmission: 0.12,
+    thickness: 0.006,
+    ior: 1.34,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  }), []);
+
+  useEffect(() => () => {
+    geometry.dispose();
+    material.dispose();
+  }, [geometry, material]);
+
+  return <mesh ref={streamRef} geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />;
 }
 
-function CellField({ dark }: { dark: boolean }) {
+function RedCellField({
+  groupRef,
+  meshRef,
+  backdropRef,
+}: {
+  groupRef: MutableRefObject<Group | null>;
+  meshRef: MutableRefObject<InstancedMesh | null>;
+  backdropRef: MutableRefObject<Mesh | null>;
+}) {
   const geometry = useMemo(() => {
     const profile = [
-      new THREE.Vector2(0.015, 0.15),
-      new THREE.Vector2(0.2, 0.12),
-      new THREE.Vector2(0.4, 0.055),
-      new THREE.Vector2(0.68, 0.105),
-      new THREE.Vector2(0.78, 0.17),
-      new THREE.Vector2(0.68, 0.215),
-      new THREE.Vector2(0.4, 0.15),
-      new THREE.Vector2(0.2, 0.09),
-      new THREE.Vector2(0.015, 0.085),
+      new Vector2(0.0001, -0.0012), new Vector2(0.005, -0.0016), new Vector2(0.01, -0.0021),
+      new Vector2(0.015, -0.0025), new Vector2(0.02, -0.0024), new Vector2(0.021, -0.0021),
+      new Vector2(0.021, 0.0021), new Vector2(0.02, 0.0024), new Vector2(0.015, 0.0025),
+      new Vector2(0.01, 0.0021), new Vector2(0.005, 0.0016), new Vector2(0.0001, 0.0012),
     ];
-    return new THREE.LatheGeometry(profile, 40).rotateX(Math.PI / 2);
+    return new LatheGeometry(profile, 32);
   }, []);
-
-  const positions = useMemo(() => [
-    [-0.65, 0.24, 1.0, 0.76],
-    [0.48, 0.76, 0.1, 0.57],
-    [0.88, -0.54, -0.2, 0.72],
-    [-1.0, -0.63, -0.15, 0.62],
-    [0.0, -0.95, 0.9, 0.43],
-    [-0.26, 1.1, -0.5, 0.4],
-  ] as const, []);
+  const material = useMemo(() => new MeshPhysicalMaterial({
+    color: "#9a3442",
+    roughness: 0.37,
+    metalness: 0,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.45,
+    side: DoubleSide,
+  }), []);
+  useEffect(() => () => {
+    geometry.dispose();
+    material.dispose();
+  }, [geometry, material]);
 
   return (
-    <group>
-      {positions.map(([x, y, z, size], index) => (
-        <mesh key={index} geometry={geometry} position={[x, y, z]} rotation={[0, 0, index % 2 ? -0.22 : 0.18]} scale={size} dispose={null}>
-          <meshStandardMaterial
-            color={dark ? (index % 2 ? "#b65463" : "#813946") : (index % 2 ? "#be6570" : "#a54150")}
-            roughness={0.42}
-            metalness={0.02}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Droplet({ progress }: { progress: MotionValue<number> }) {
-  const drop = useRef<THREE.Group>(null);
-  const visible = useRef<THREE.Mesh>(null);
-  useFrame(() => {
-    const p = progress.get();
-    const travel = smooth(0.39, 0.51, p);
-    if (!drop.current || !visible.current) return;
-    drop.current.position.set(-0.15 + travel * 0.75, 0.75 - travel * 1.45, 0.27 + travel * 0.03);
-    const inPhase = p >= 0.37 && p <= 0.54;
-    const appear = Math.min(smooth(0.37, 0.4, p), 1 - smooth(0.5, 0.54, p));
-    visible.current.scale.setScalar(Math.max(0.001, appear) * (inPhase ? 1 : 0.001));
-  });
-  return (
-    <group ref={drop}>
-      <mesh ref={visible}>
-        <sphereGeometry args={[0.12, 24, 20]} />
-        <meshPhysicalMaterial color="#a43d4d" roughness={0.18} clearcoat={0.8} />
+    <group ref={groupRef} visible={false}>
+      <instancedMesh ref={meshRef} args={[geometry, material, 26]} frustumCulled={false} />
+      <mesh ref={backdropRef} position={[0, 0, -0.055]}>
+        <circleGeometry args={[0.47, 64]} />
+        <meshBasicMaterial color="#090e13" transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>
   );
 }
 
-function ScrollInvalidator({ progress }: { progress: MotionValue<number> }) {
-  const invalidate = useThree((state) => state.invalidate);
+function StoryScene({ progressRef, invalidateRef, dark }: LabStoryCanvasProps) {
+  const { camera, invalidate, size } = useThree();
+  const cameraRef = useRef(camera as PerspectiveCamera);
+  const microscopeRef = useRef<Group>(null);
+  const tubeRootRef = useRef<Group>(null);
+  const tubeModelRef = useRef<Group>(null);
+  const slideRef = useRef<Group>(null);
+  const rackRef = useRef<Group>(null);
+  const streamRef = useRef<Mesh>(null);
+  const cellFieldRef = useRef<Group>(null);
+  const cellMeshRef = useRef<InstancedMesh>(null);
+  const cellBackdropRef = useRef<Mesh>(null);
+  const targetRef = useRef(new Vector3());
+  const wideCameraPositionRef = useRef(new Vector3());
+  const wideCameraTargetRef = useRef(new Vector3());
+  const macroCameraPositionRef = useRef(new Vector3(0, 0, 1.25));
+  const macroCameraTargetRef = useRef(new Vector3());
+  const eyepiecePointRef = useRef(new Vector3());
+  const eyepieceApproachRef = useRef(new Vector3());
+  const tempA = useRef(new Vector3());
+  const tempB = useRef(new Vector3());
+  const controlRef = useRef(new Vector3());
+  const centerRef = useRef(new Vector3());
+  const axisRef = useRef(new Vector3());
+  const rightRef = useRef(new Vector3());
+  const upRef = useRef(new Vector3());
+  const worldUpRef = useRef(new Vector3(0, 0, 1));
+  const capOffsetRef = useRef(new Vector3());
+  const stopperOffsetRef = useRef(new Vector3());
+  const cellDummy = useMemo(() => new Object3D(), []);
+  const partsRef = useRef<{
+    blood: Object3D | null;
+    cap: Object3D | null;
+    stopper: Object3D | null;
+    turret: Object3D | null;
+    stage: Object3D | null;
+    binocular: Object3D | null;
+  }>({ blood: null, cap: null, stopper: null, turret: null, stage: null, binocular: null });
+  const microscopeMaterialsRef = useRef<FadingMaterial[]>([]);
+  const slideMaterialsRef = useRef<FadingMaterial[]>([]);
+  const rackMaterialsRef = useRef<FadingMaterial[]>([]);
+  const tubeMaterialsRef = useRef<FadingMaterial[]>([]);
+  const microscopeGltf = useGLTF(MICROSCOPE_URL);
+  const tubeGltf = useGLTF(TUBE_URL);
+  const slideGltf = useGLTF(SLIDE_URL);
+  const rackGltf = useGLTF(RACK_URL);
+  const assets = useMemo<StoryAssets>(() => ({
+    microscope: clonedScene(microscopeGltf),
+    tube: clonedScene(tubeGltf),
+    slide: clonedScene(slideGltf),
+    rack: clonedScene(rackGltf),
+  }), [microscopeGltf, tubeGltf, slideGltf, rackGltf]);
+  const initialParts = useRef<{
+    blood: { position: Vector3; scale: Vector3 } | null;
+    cap: { position: Vector3; scale: Vector3 } | null;
+    stopper: { position: Vector3; scale: Vector3 } | null;
+  }>({ blood: null, cap: null, stopper: null });
+  const clearColor = dark ? "#07191d" : "#e9efeb";
+  const compact = size.width < 1150;
+  const portrait = size.width < 640;
 
-  useEffect(() => progress.on("change", () => invalidate()), [invalidate, progress]);
+  useEffect(() => {
+    const blood = findPart(tubeModelRef.current, ["Separated dark-red blood sample", "blood sample"]);
+    const cap = findPart(tubeModelRef.current, ["Purple EDTA cap", "EDTA cap"]);
+    const stopper = findPart(tubeModelRef.current, ["Rubber stopper"]);
+    partsRef.current = {
+      blood,
+      cap,
+      stopper,
+      turret: findPart(microscopeRef.current, ["Nosepiece turret pivot"]),
+      stage: findPart(microscopeRef.current, ["Mechanical stage focus pivot"]),
+      binocular: findPart(microscopeRef.current, ["Binocular head"]),
+    };
+    const microscopeMaterials = cloneFadingMaterials(assets.microscope);
+    const slideMaterials = cloneFadingMaterials(assets.slide);
+    const rackMaterials = cloneFadingMaterials(assets.rack);
+    const tubeMaterials = cloneFadingMaterials(assets.tube);
+    microscopeMaterialsRef.current = microscopeMaterials;
+    slideMaterialsRef.current = slideMaterials;
+    rackMaterialsRef.current = rackMaterials;
+    tubeMaterialsRef.current = tubeMaterials;
+    initialParts.current = {
+      blood: blood ? { position: blood.position.clone(), scale: blood.scale.clone() } : null,
+      cap: cap ? { position: cap.position.clone(), scale: cap.scale.clone() } : null,
+      stopper: stopper ? { position: stopper.position.clone(), scale: stopper.scale.clone() } : null,
+    };
+    return () => {
+      [...microscopeMaterials, ...slideMaterials, ...rackMaterials, ...tubeMaterials]
+        .forEach(({ material }) => material.dispose());
+    };
+  }, [assets]);
 
-  return null;
-}
+  useEffect(() => {
+    invalidateRef.current = invalidate;
+    invalidate();
+    return () => {
+      if (invalidateRef.current === invalidate) invalidateRef.current = null;
+    };
+  }, [invalidate, invalidateRef]);
 
-function StoryScene({ progress, dark }: LabStoryCanvasProps) {
-  const tube = useRef<THREE.Group>(null);
-  const slide = useRef<THREE.Group>(null);
-  const microscope = useRef<THREE.Group>(null);
-  const cells = useRef<THREE.Group>(null);
-  const sceneBackground = dark ? "#1d2d33" : "#efede7";
+  useFrame(() => {
+    const progress = Math.max(0, Math.min(1, progressRef.current));
+    const microscope = microscopeRef.current;
+    const tube = tubeRootRef.current;
+    const tubeModel = tubeModelRef.current;
+    const slide = slideRef.current;
+    const rack = rackRef.current;
+    const stream = streamRef.current;
+    const cells = cellFieldRef.current;
+    const cellMesh = cellMeshRef.current;
+    const backdrop = cellBackdropRef.current;
+    const cameraObject = cameraRef.current;
+    if (!microscope || !tube || !tubeModel || !slide || !rack || !stream || !cells || !cellMesh || !backdrop) return;
 
-  useFrame(({ camera, invalidate }, delta) => {
-    const p = progress.get();
-    const transfer = smooth(0.2, 0.44, p);
-    const microscopeIn = smooth(0.43, 0.64, p);
-    const macro = smooth(0.73, 0.92, p);
+    const microscopeArrival = smooth(0.245, 0.455, progress);
+    const horizontalShift = size.width < 768 ? 0.11 : size.width < 1150 ? 0.19 : 0.30;
+    const stageTwoShift = -horizontalShift * 1.35 * smooth(0.24, 0.31, progress) * (1 - smooth(0.40, 0.48, progress));
+    const stageThreeShift = horizontalShift * 0.46 * smooth(0.48, 0.56, progress) * (1 - smooth(0.90, 0.98, progress));
+    const endingShift = (portrait ? 0 : 0.17) * smooth(0.90, 0.975, progress);
+    const microscopeSide = portrait
+      ? 0.07 + 0.07 * smooth(0.36, 0.48, progress) - 0.14 * smooth(0.68, 0.74, progress) + endingShift
+      : stageTwoShift + stageThreeShift + endingShift;
+    const labExit = 1 - smooth(0.80, 0.84, progress);
+    const labReturn = smooth(0.90, 0.975, progress);
+    const labAlpha = Math.max(labExit, labReturn);
+    const tubeReturn = smooth(0.92, 0.975, progress);
 
-    if (tube.current) {
-      tube.current.position.x = THREE.MathUtils.lerp(-1.35, -0.72, transfer);
-      tube.current.position.y = THREE.MathUtils.lerp(0.1, 0.38, transfer);
-      tube.current.rotation.z = THREE.MathUtils.lerp(0, -1.08, transfer);
-      tube.current.scale.setScalar(THREE.MathUtils.lerp(1, 0.88, microscopeIn));
+    const mobileEndingScale = portrait ? 1 - 0.35 * smooth(0.90, 0.975, progress) : 1;
+    microscope.scale.setScalar(mobileEndingScale);
+    microscope.position.set(microscopeSide, BASE_Y - (portrait ? 0.17 * smooth(0.90, 0.975, progress) : 0), mix(compact ? -0.78 : -0.3, 0, microscopeArrival));
+    const microscopeAlpha = microscopeArrival * labAlpha;
+    microscope.visible = microscopeAlpha > 0.005;
+    setFadingMaterialsOpacity(microscopeMaterialsRef.current, microscopeAlpha);
+
+    const pour = smooth(0.095, 0.225, progress);
+    const tubeMotion = smooth(0.025, 0.19, progress);
+    const tubeRestX = portrait ? -0.10 : -0.32;
+    const tubeEndingX = tubeRestX - (portrait ? 0 : 0.08) * tubeReturn;
+    const tubePourX = portrait ? -0.045 : -0.085;
+    tube.position.set(mix(mix(tubeRestX, tubePourX, tubeMotion), tubeEndingX, tubeReturn), BASE_Y + TUBE_CENTER_Y - (portrait ? 0.04 : 0.08) * tubeReturn, 0.18);
+    tube.rotation.set(0, 0, -1.92 * pour * (1 - tubeReturn));
+
+    const { cap, stopper, blood } = partsRef.current;
+    const capRelease = smooth(0.075, 0.16, progress);
+    const releasedCap = capRelease * (1 - tubeReturn);
+    const capVisibility = 1 - smooth(0.18, 0.22, progress) * (1 - tubeReturn);
+    const original = initialParts.current;
+    if (cap && original.cap) {
+      const capOffset = capOffsetRef.current.set(0.11 * releasedCap, 0.13 * releasedCap, 0);
+      cap.position.copy(original.cap.position).add(capOffset);
+      cap.scale.copy(original.cap.scale).multiplyScalar(capVisibility);
     }
-    if (slide.current) {
-      slide.current.position.x = THREE.MathUtils.lerp(0.72, 0.45, transfer);
-      slide.current.scale.setScalar(THREE.MathUtils.lerp(0.68, 1, transfer));
+    if (stopper && original.stopper) {
+      const stopperOffset = stopperOffsetRef.current.set(-0.02 * releasedCap, 0.07 * releasedCap, 0);
+      stopper.position.copy(original.stopper.position).add(stopperOffset);
+      stopper.scale.copy(original.stopper.scale).multiplyScalar(capVisibility);
     }
-    if (microscope.current) {
-      const scale = THREE.MathUtils.lerp(0.001, 0.92, microscopeIn);
-      microscope.current.scale.setScalar(scale);
-      microscope.current.position.x = THREE.MathUtils.lerp(1.2, 0.86, microscopeIn);
-      microscope.current.position.z = THREE.MathUtils.lerp(-0.55, -0.22, microscopeIn);
-    }
-    if (cells.current) {
-      const scale = THREE.MathUtils.lerp(0.001, 1, macro);
-      cells.current.scale.setScalar(scale);
-      cells.current.position.z = THREE.MathUtils.lerp(-1.2, 0.2, macro);
+    if (blood && original.blood) {
+      const fill = 1 - 0.34 * smooth(0.22, 0.34, progress) * (1 - tubeReturn);
+      blood.scale.copy(original.blood.scale);
+      blood.scale.y *= fill;
+      blood.position.copy(original.blood.position);
+      blood.position.y -= (1 - fill) * 0.012;
     }
 
-    const cameraX = THREE.MathUtils.lerp(-0.12, 0.12, smooth(0.3, 0.65, p));
-    const cameraZ = THREE.MathUtils.lerp(7.1, 4.45, macro);
-    camera.position.x = THREE.MathUtils.damp(camera.position.x, cameraX, 1.35, delta);
-    camera.position.y = THREE.MathUtils.damp(camera.position.y, 0.05, 1.35, delta);
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, cameraZ, 1.35, delta);
-    camera.lookAt(0.05, -0.05, 0);
-    if (Math.abs(camera.position.x - cameraX) > 0.002 || Math.abs(camera.position.y - 0.05) > 0.002 || Math.abs(camera.position.z - cameraZ) > 0.002) {
-      invalidate();
+    // The glass slide lifts clear of the bench before being carried onto the microscope stage.
+    const lift = smooth(0.33, 0.41, progress);
+    const travel = smooth(0.405, 0.51, progress);
+    const lower = smooth(0.50, 0.555, progress);
+    const focus = smooth(0.565, 0.635, progress);
+    const opticalAxisZ = mix(0.00265, -0.00044, smooth(0.55, 0.65, progress));
+    const slideTargetZ = opticalAxisZ;
+    slide.position.set(mix(-0.003, microscopeSide - 0.003, travel), mix(BASE_Y + 0.0005, mix(BASE_Y + 0.3005, STAGE_CENTER_Y, lower), lift), mix(0.18, slideTargetZ, travel));
+    slide.rotation.y = Math.PI / 2;
+    slide.position.y += Math.sin(focus * Math.PI) * 0.0014;
+    slide.visible = labAlpha > 0.005;
+    setFadingMaterialsOpacity(slideMaterialsRef.current, labAlpha);
+
+    const rackVisibility = Math.max(1 - smooth(0.18, 0.29, progress), tubeReturn);
+    const tubeVisibility = Math.max(1 - smooth(0.39, 0.51, progress), tubeReturn);
+    const rackAlpha = rackVisibility * labAlpha;
+    const tubeAlpha = tubeVisibility * labAlpha;
+    rack.position.set(portrait ? -0.26 : -0.42 - 0.15 * tubeReturn, BASE_Y + 0.05285 - (portrait ? 0 : 0.11) * tubeReturn, 0.18);
+    rack.scale.setScalar(0.06);
+    rack.visible = !portrait && rackAlpha > 0.005;
+    tube.visible = tubeAlpha > 0.005;
+    setFadingMaterialsOpacity(rackMaterialsRef.current, rackAlpha);
+    setFadingMaterialsOpacity(tubeMaterialsRef.current, tubeAlpha);
+
+    const turret = partsRef.current.turret;
+    if (turret) turret.rotation.y = -1.363 * smooth(0.555, 0.68, progress);
+    const stage = partsRef.current.stage;
+    if (stage) stage.position.y = 0.2005 + mix(0, 0.0014, Math.sin(focus * Math.PI));
+
+    // Draw a continuous, tapered stream between the actual tube mouth and the sample spot.
+    const mouth = tube.localToWorld(tempA.current.set(0, 0.084 - TUBE_CENTER_Y, 0));
+    const sample = slide.localToWorld(tempB.current.set(0, 0.0011, 0.003));
+    const pourStart = smooth(0.195, 0.25, progress);
+    const pourEnd = 1 - smooth(0.315, 0.36, progress);
+    const streamAlpha = pourStart * pourEnd * (1 - tubeReturn);
+    const positionAttribute = stream.geometry.getAttribute("position") as BufferAttribute;
+    const array = positionAttribute.array as Float32Array;
+    const rings = 38;
+    const radialSegments = 9;
+    const start = mouth;
+    const end = sample;
+    const control = controlRef.current.copy(start).lerp(end, 0.5);
+    control.y += 0.014;
+    const basis = axisRef.current.subVectors(end, start).normalize();
+    const right = rightRef.current.crossVectors(basis, worldUpRef.current).normalize();
+    if (right.lengthSq() < 1e-7) right.set(1, 0, 0);
+    const up = upRef.current.crossVectors(basis, right).normalize();
+    for (let ring = 0; ring <= rings; ring += 1) {
+      const t = ring / rings;
+      const oneMinus = 1 - t;
+      const center = centerRef.current.copy(start).multiplyScalar(oneMinus * oneMinus)
+        .addScaledVector(control, 2 * oneMinus * t)
+        .addScaledVector(end, t * t);
+      const radius = 0.0014 * (1 - 0.24 * t) * (0.94 + 0.06 * Math.sin(t * Math.PI * 7 + progress * 5));
+      for (let radial = 0; radial < radialSegments; radial += 1) {
+        const theta = radial / radialSegments * Math.PI * 2;
+        const offset = (ring * radialSegments + radial) * 3;
+        array[offset] = center.x + radius * (right.x * Math.cos(theta) + up.x * Math.sin(theta));
+        array[offset + 1] = center.y + radius * (right.y * Math.cos(theta) + up.y * Math.sin(theta));
+        array[offset + 2] = center.z + radius * (right.z * Math.cos(theta) + up.z * Math.sin(theta));
+      }
     }
+    positionAttribute.needsUpdate = true;
+    stream.geometry.computeVertexNormals();
+    stream.geometry.setDrawRange(0, Math.round(rings * radialSegments * 6 * pourStart * (1 - tubeReturn)));
+    (stream.material as MeshPhysicalMaterial).opacity = 0.86 * streamAlpha;
+    stream.visible = streamAlpha > 0.01;
+
+    const macro = smooth(0.81, 0.845, progress) * (1 - smooth(0.90, 0.932, progress));
+    cells.visible = macro > 0.005;
+    cells.scale.setScalar(mix(0.86, 1.1, smooth(0.81, 0.865, progress)));
+    cells.rotation.z = (progress - 0.81) * 0.12;
+    cells.position.set(0, 0, 0);
+    const cellMaterial = Array.isArray(cellMesh.material) ? cellMesh.material[0] : cellMesh.material;
+    cellMaterial.transparent = true;
+    cellMaterial.depthWrite = false;
+    cellMaterial.opacity = macro;
+    (backdrop.material as MeshBasicMaterial).opacity = 0.94 * macro;
+    const count = cellMesh.count;
+    const phase = smooth(0.82, 0.9, progress);
+    for (let index = 0; index < count; index += 1) {
+      const angle = index * 2.399963229728653;
+      const radius = 0.055 + (index % 5) * 0.024;
+      const drift = phase * 0.008;
+      const x = Math.cos(angle) * radius + Math.sin(phase * 5 + index) * drift;
+      const y = Math.sin(angle) * radius * 0.58 + Math.cos(phase * 4 + index * 0.6) * drift;
+      tempA.current.set(x, y, ((index % 4) - 1.5) * 0.018);
+      cellDummy.position.copy(tempA.current);
+      cellDummy.rotation.set(Math.PI / 2, 0, (index % 7) * 0.43 + phase * 0.08);
+      cellDummy.scale.setScalar(0.78 + (index % 5) * 0.09);
+      cellDummy.updateMatrix();
+      cellMesh.setMatrixAt(index, cellDummy.matrix);
+    }
+    cellMesh.instanceMatrix.needsUpdate = true;
+
+    const cameraProgress = smooth(0.18, 0.44, progress);
+    const ending = smooth(0.908, 0.96, progress);
+    const finalX = portrait ? 0 : 0.24;
+    const finalZ = portrait ? 1.42 : 0.92;
+    wideCameraPositionRef.current.set(
+      mix(mix(portrait ? -0.06 : -0.16, finalX, cameraProgress), finalX, ending),
+      mix(mix(portrait ? 0.38 : 0.20, 0.23, smooth(0.3, 0.58, progress)), 0.23, ending),
+      mix(mix(compact ? 1.60 : 0.92, compact ? 1.68 : 0.86, smooth(0.3, 0.58, progress)), finalZ, ending),
+    );
+    wideCameraTargetRef.current.set(
+      portrait ? 0 : (
+        0.13 * smooth(0.22, 0.3, progress) * (1 - smooth(0.4, 0.48, progress))
+        - 0.2 * smooth(0.43, 0.51, progress)
+      ),
+      mix(portrait ? 0.21 : 0.005, -0.015, smooth(0.36, 0.6, progress)),
+      mix(0.14, -0.01, smooth(0.4, 0.6, progress)),
+    );
+
+    const eyepiece = partsRef.current.binocular;
+    const eyepiecePoint = eyepiecePointRef.current.set(0.02, 0.431, 0.052);
+    if (eyepiece) eyepiece.localToWorld(eyepiecePoint);
+    else eyepiecePoint.set(0, 0.43, 0.05);
+    eyepieceApproachRef.current.copy(eyepiecePoint);
+    eyepieceApproachRef.current.x += 0.02;
+    eyepieceApproachRef.current.y += 0.09;
+
+    if (progress < 0.78) {
+      const close = smooth(0.675, 0.78, progress);
+      cameraObject.position.lerpVectors(wideCameraPositionRef.current, eyepieceApproachRef.current, close);
+      targetRef.current.lerpVectors(wideCameraTargetRef.current, eyepiecePoint, close);
+    } else if (progress < 0.84) {
+      const macroEntry = smooth(0.78, 0.84, progress);
+      cameraObject.position.lerpVectors(eyepieceApproachRef.current, macroCameraPositionRef.current, macroEntry);
+      targetRef.current.lerpVectors(eyepiecePoint, macroCameraTargetRef.current, macroEntry);
+    } else if (progress < 0.90) {
+      cameraObject.position.copy(macroCameraPositionRef.current);
+      targetRef.current.copy(macroCameraTargetRef.current);
+    } else {
+      const macroExit = smooth(0.90, 0.975, progress);
+      cameraObject.position.lerpVectors(macroCameraPositionRef.current, wideCameraPositionRef.current, macroExit);
+      targetRef.current.lerpVectors(macroCameraTargetRef.current, wideCameraTargetRef.current, macroExit);
+    }
+    cameraObject.lookAt(targetRef.current);
   });
 
   return (
     <>
-      <color attach="background" args={[sceneBackground]} />
-      <ScrollInvalidator progress={progress} />
-      <ambientLight intensity={dark ? 1.15 : 1.4} />
-      <directionalLight position={[-3, 4, 5]} intensity={dark ? 2.5 : 2.1} color="#fff5e7" />
-      <directionalLight position={[3, 2, -3]} intensity={dark ? 2.1 : 1.3} color="#80c6b8" />
-      <pointLight position={[0, -1, 3]} intensity={dark ? 28 : 14} color="#dfaa91" distance={8} />
-      <Environment resolution={64} frames={1} environmentIntensity={0.45}>
-        <Lightformer form="rect" intensity={2.1} color="#fff6e8" position={[-3, 2, 3]} scale={[4, 2, 1]} />
-        <Lightformer form="rect" intensity={1.2} color="#87c4b8" position={[3, 1, -2]} scale={[3, 3, 1]} />
-      </Environment>
-      <group ref={tube} position={[-1.35, 0.1, 0.15]}><SpecimenTube /></group>
-      <group ref={slide}><SampleSlide /></group>
-      <group ref={microscope}><MicroscopeModel /></group>
-      <group ref={cells}><CellField dark={dark} /></group>
-      <Droplet progress={progress} />
+      <color attach="background" args={[new Color(clearColor)]} />
+      <ambientLight intensity={dark ? 0.42 : 0.55} />
+      <hemisphereLight args={[dark ? "#d9e9e2" : "#ffffff", dark ? "#16292c" : "#82928b", 0.78]} />
+      <directionalLight position={[-0.7, 0.9, 0.45]} intensity={dark ? 1.8 : 1.55} castShadow shadow-mapSize={[1024, 1024]} shadow-camera-near={0.1} shadow-camera-far={3} shadow-camera-left={-0.8} shadow-camera-right={0.8} shadow-camera-top={0.8} shadow-camera-bottom={-0.8} shadow-bias={-0.00015} shadow-radius={2} />
+      <directionalLight position={[0.55, 0.55, -0.35]} intensity={dark ? 1.0 : 0.78} color="#b5d7d0" />
+      <pointLight position={[-0.12, 0.16, 0.36]} intensity={dark ? 0.7 : 0.48} color="#f4dfce" distance={1.2} />
+
+      <group ref={microscopeRef} position={[0, BASE_Y, -0.52]}>
+        <primitive object={assets.microscope} dispose={null} />
+      </group>
+      <group ref={tubeRootRef} position={[-0.32, BASE_Y + TUBE_CENTER_Y, 0.18]}>
+        <group ref={tubeModelRef} position={[0, -TUBE_CENTER_Y, 0]}>
+          <primitive object={assets.tube} dispose={null} />
+        </group>
+      </group>
+      <group ref={slideRef} position={[0, BASE_Y + 0.0005, 0.18]}>
+        <primitive object={assets.slide} dispose={null} />
+      </group>
+      <group ref={rackRef} position={[-0.42, BASE_Y + 0.05285, 0.18]} scale={0.06}>
+        <primitive object={assets.rack} dispose={null} />
+      </group>
+      <SampleStream streamRef={streamRef} />
+      <RedCellField groupRef={cellFieldRef} meshRef={cellMeshRef} backdropRef={cellBackdropRef} />
+
     </>
   );
 }
 
-export default function LabStoryCanvas({ progress, dark }: LabStoryCanvasProps) {
+export default function LabStoryCanvas({ progressRef, invalidateRef, dark }: LabStoryCanvasProps) {
   return (
-    <div className="absolute inset-0" aria-hidden="true">
-      <Canvas
-        frameloop="demand"
-        dpr={[1, 1.35]}
-        camera={{ position: [0, 0, 7.1], fov: 38, near: 0.1, far: 40 }}
-        gl={{ antialias: true, alpha: false, powerPreference: "low-power" }}
-        fallback={<div className="absolute inset-0 grid place-items-center bg-[var(--surface-muted)]"><div className="flex size-48 items-center justify-center rounded-full border border-[var(--border)] text-[var(--accent)]"><MicroscopeFallbackIcon /></div></div>}
-        aria-hidden="true"
-      >
-        <StoryScene progress={progress} dark={dark} />
-      </Canvas>
-    </div>
+    <Canvas
+      frameloop="demand"
+      dpr={[1, 1.35]}
+      shadows="variance"
+      camera={{ position: [-0.06, 0.38, 1.48], fov: 37, near: 0.01, far: 40 }}
+      gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }}
+      onCreated={({ invalidate }) => {
+        invalidateRef.current = invalidate;
+        invalidate();
+      }}
+      aria-label="Interactive illustrative 3D laboratory story"
+    >
+      <Suspense fallback={null}>
+        <StoryScene progressRef={progressRef} invalidateRef={invalidateRef} dark={dark} />
+      </Suspense>
+    </Canvas>
   );
 }
 
-function MicroscopeFallbackIcon() {
-  return (
-    <svg viewBox="0 0 48 48" width="74" height="74" fill="none" aria-hidden="true">
-      <path d="m20 7 8 5-8 12-8-5L20 7Z" stroke="currentColor" strokeWidth="1.5" />
-      <path d="m24 17 8 5-6 9m-12-7 8 5m-2-1c-7 0-11 5-11 10h25c0-6-4-10-10-10m-3 0v-5m10 1 5 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
+useGLTF.preload(MICROSCOPE_URL);
+useGLTF.preload(TUBE_URL);
+useGLTF.preload(SLIDE_URL);
+useGLTF.preload(RACK_URL);

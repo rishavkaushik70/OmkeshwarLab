@@ -4,13 +4,19 @@ import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowDown, ArrowRight, Check, Microscope } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties } from "react";
 import { LabStoryErrorBoundary } from "@/components/sections/LabStoryErrorBoundary";
 import { getLabStoryCopyIndex, getLabStoryPhase, labStoryCompletion, labStoryPhases } from "@/components/sections/lab-story-timeline";
 
-type SceneProgressRef = { current: number };
-type SceneInvalidateRef = { current: (() => void) | null };
+function smooth(from: number, to: number, value: number) {
+  const x = Math.max(0, Math.min(1, (value - from) / (to - from)));
+  return x * x * (3 - 2 * x);
+}
+
+const subscribeToNothing = () => () => {};
+const getClientHydrationState = () => true;
+const getServerHydrationState = () => false;
 
 const LabStoryCanvas = dynamic(() => import("@/components/three/LabStoryCanvas"), {
   ssr: false,
@@ -19,10 +25,10 @@ const LabStoryCanvas = dynamic(() => import("@/components/three/LabStoryCanvas")
 
 const copyPositions = [
   "left-[6vw] top-[17%] max-w-[min(74vw,760px)] text-left",
-  "right-[6vw] top-[15%] max-w-[min(70vw,720px)] text-right",
-  "left-[6vw] bottom-[18%] max-w-[min(70vw,760px)] text-left",
+  "right-[6vw] top-[15%] max-w-[min(64vw,680px)] text-right",
+  "left-[6vw] bottom-[18%] max-w-[min(70vw,760px)] max-[639px]:max-w-[53vw] text-left",
   "right-[6vw] top-[13%] max-w-[min(63vw,680px)] text-right",
-  "left-1/2 top-1/2 w-[min(90vw,1080px)] -translate-x-1/2 -translate-y-1/2 text-center",
+  "left-[6vw] top-[44%] w-[min(53vw,780px)] -translate-y-1/2 text-left max-[639px]:left-1/2 max-[639px]:top-[38%] max-[639px]:w-[88vw] max-[639px]:-translate-x-1/2 max-[639px]:-translate-y-1/2 max-[639px]:text-center",
 ] as const;
 
 function SceneLoading() {
@@ -75,7 +81,7 @@ function StaticStory() {
   );
 }
 
-function PhaseProgress({ active }: { active: number }) {
+function PhaseProgress({ active, complete }: { active: number; complete: boolean }) {
   return (
     <ol aria-label="Laboratory story progress" className="flex min-w-0 items-center gap-2 sm:gap-3">
       {labStoryPhases.map((phase, index) => (
@@ -87,7 +93,7 @@ function PhaseProgress({ active }: { active: number }) {
               index <= active ? "border-[var(--story-accent)] bg-[var(--story-accent)] text-[#07191d]" : "border-white/20 text-white/55"
             }`}
           >
-            0{index + 1}
+            {complete && index === labStoryPhases.length - 1 ? <Check size={13} aria-hidden="true" /> : `0${index + 1}`}
           </span>
           {index < labStoryPhases.length - 1 && (
             <span aria-hidden="true" className="hidden h-px w-[clamp(1.2rem,4vw,4rem)] bg-white/15 sm:block">
@@ -105,12 +111,15 @@ export function LabStorySection() {
   const pinRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef(0);
   const invalidateRef = useRef<(() => void) | null>(null);
+  const lensRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [copyIndex, setCopyIndex] = useState(0);
+  const [focusReveal, setFocusReveal] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
+  const themeReady = useSyncExternalStore(subscribeToNothing, getClientHydrationState, getServerHydrationState);
   const reduceMotion = useReducedMotion();
   const { resolvedTheme } = useTheme();
-  const dark = resolvedTheme === "dark";
+  const dark = themeReady && resolvedTheme === "dark";
   const palette = dark
     ? { background: "#07191d", foreground: "#f2f3ed", muted: "#a9bfba", accent: "#9bcfc0", floor: "#10272b" }
     : { background: "#e9efeb", foreground: "#17343a", muted: "#5c7374", accent: "#26756d", floor: "#dce7e2" };
@@ -142,8 +151,15 @@ export function LabStorySection() {
         progressRef.current = progress;
         const nextPhase = getLabStoryPhase(progress);
         const nextCopy = getLabStoryCopyIndex(progress);
+        const revealInProgress = progress >= 0.77 && progress < 0.936;
         setActive((current) => current === nextPhase ? current : nextPhase);
         setCopyIndex((current) => current === nextCopy ? current : nextCopy);
+        setFocusReveal((current) => current === revealInProgress ? current : revealInProgress);
+        if (lensRef.current) {
+          const enter = smooth(0.785, 0.82, progress) * (1 - smooth(0.82, 0.845, progress));
+          const exit = smooth(0.897, 0.91, progress) * (1 - smooth(0.91, 0.936, progress));
+          lensRef.current.style.opacity = String(Math.max(enter, exit) * 0.72);
+        }
         invalidateRef.current?.();
       };
 
@@ -154,8 +170,8 @@ export function LabStorySection() {
             pin: pinnedScene,
             pinSpacing: true,
             start: () => `top top+=${window.innerWidth >= 1024 ? 86 : 78}`,
-            end: () => `+=${Math.round(window.innerHeight * (window.innerWidth >= 768 ? 4.5 : 3.3))}`,
-            scrub: 0.7,
+            end: () => `+=${Math.round(window.innerHeight * (window.innerWidth >= 768 ? 5.2 : 3.8))}`,
+            scrub: 0.58,
             anticipatePin: 1,
             invalidateOnRefresh: true,
           },
@@ -163,10 +179,11 @@ export function LabStorySection() {
 
         timeline.to(driver, {
           progress: 1,
-          duration: 1,
+          duration: 0.82,
           ease: "none",
           onUpdate: () => sync(driver.progress),
         });
+        timeline.to({}, { duration: 0.18, ease: "none" });
         sync(0);
         ScrollTrigger.refresh();
       }, section);
@@ -202,12 +219,26 @@ export function LabStorySection() {
   const copy = copyIndex === 4 ? labStoryCompletion : labStoryPhases[copyIndex];
   const isComplete = copyIndex === 4;
   const yearlessCounter = isComplete ? "04 / 04" : `0${active + 1} / 04`;
+  const copyVariants = {
+    hidden: { opacity: 0, y: 16 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.46, ease: "easeOut" } },
+    focusing: { opacity: 0, y: 0, transition: { duration: 0.2, ease: "easeOut" } },
+    complete: { opacity: 1, y: 0, transition: { delayChildren: 0.08, staggerChildren: 0.14 } },
+    exit: { opacity: 0, y: -10, transition: { duration: 0.22, ease: "easeIn" } },
+  } as const;
+  const copyItemVariants = {
+    hidden: { opacity: 0, y: 12 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.38, ease: "easeOut" } },
+    focusing: { opacity: 0, y: 0, transition: { duration: 0.18, ease: "easeOut" } },
+    complete: { opacity: 1, y: 0, transition: { duration: 0.42, ease: "easeOut" } },
+    exit: { opacity: 0, y: -6, transition: { duration: 0.18, ease: "easeIn" } },
+  } as const;
 
   return (
     <section
       ref={sectionRef}
       aria-label="From sample to insight: an illustrative laboratory journey"
-      className="relative isolate w-screen max-w-[100vw]"
+      className="relative isolate w-full max-w-full"
       style={storyStyle}
     >
       <div
@@ -240,41 +271,43 @@ export function LabStorySection() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={copyIndex}
-              initial={{ opacity: 0, y: 16, filter: "blur(6px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
-              transition={{ duration: 0.46, ease: "easeOut" }}
+              variants={copyVariants}
+              initial="hidden"
+              animate={isComplete ? "complete" : focusReveal ? "focusing" : "visible"}
+              exit="exit"
               className={`absolute ${copyPositions[copyIndex]} ${isComplete ? "pointer-events-auto" : "pointer-events-none"}`}
               aria-live="polite"
               aria-atomic="true"
             >
-              <p className={`text-[9px] font-semibold uppercase tracking-[0.19em] text-[var(--story-accent)] sm:text-[10px] ${isComplete ? "justify-center" : ""}`}>
+              <motion.p variants={copyItemVariants} className={`text-[9px] font-semibold uppercase tracking-[0.19em] text-[var(--story-accent)] sm:text-[10px] ${isComplete ? "flex items-center justify-center gap-2 sm:justify-start" : ""}`}>
+                {isComplete && <Check size={14} aria-hidden="true" />}
                 {copy.eyebrow}
-              </p>
-              <h2
+              </motion.p>
+              <motion.h2
                 id="lab-story-heading"
-                className={`font-editorial mt-3 text-[clamp(2.25rem,6.4vw,6.25rem)] leading-[0.96] tracking-[-0.055em] text-[var(--story-fg)] ${isComplete ? "mx-auto max-w-[1000px] text-[clamp(2.3rem,7.2vw,7rem)]" : ""}`}
+                variants={copyItemVariants}
+                className={`font-editorial mt-3 text-[clamp(2.25rem,6.4vw,6.25rem)] leading-[0.96] tracking-[-0.055em] text-[var(--story-fg)] ${isComplete ? "max-w-full text-[clamp(2.3rem,6.4vw,6.2rem)] max-[639px]:text-[clamp(2.3rem,8vw,3.4rem)]" : ""}`}
               >
                 {copy.title}
-              </h2>
-              <p className={`mt-4 max-w-[480px] text-[11px] leading-6 text-[var(--story-muted)] sm:mt-5 sm:text-sm sm:leading-7 ${copyIndex === 1 || copyIndex === 3 ? "ml-auto" : ""} ${isComplete ? "mx-auto max-w-[620px] text-[12px] sm:text-base" : ""}`}>
+              </motion.h2>
+              <motion.p variants={copyItemVariants} className={`mt-4 max-w-[480px] text-[11px] leading-6 text-[var(--story-muted)] sm:mt-5 sm:text-sm sm:leading-7 ${copyIndex === 1 || copyIndex === 3 ? "ml-auto" : ""} ${isComplete ? "max-w-[620px] text-[12px] sm:text-base" : ""}`}>
                 {copy.description}
-              </p>
+              </motion.p>
               {isComplete && (
-                <a href="#popular-tests" className="focus-ring on-primary mt-7 inline-flex min-h-12 items-center justify-center gap-3 bg-[var(--story-accent)] px-5 text-[11px] font-semibold text-[#07191d] transition-transform hover:translate-y-[-2px] sm:mt-9 sm:px-7 sm:text-xs">
+                <motion.a variants={copyItemVariants} href="#popular-tests" className="focus-ring on-primary mt-7 inline-flex min-h-12 items-center justify-center gap-3 bg-[var(--story-accent)] px-5 text-[11px] font-semibold text-[#07191d] transition-transform hover:translate-y-[-2px] sm:mt-9 sm:px-7 sm:text-xs">
                   Explore diagnostic tests <ArrowRight size={15} aria-hidden="true" />
-                </a>
+                </motion.a>
               )}
             </motion.div>
           </AnimatePresence>
 
           <div className="absolute bottom-[6%] left-[6vw] flex max-w-[88vw] items-center gap-4 sm:left-[7vw] sm:gap-6">
-            <PhaseProgress active={active} />
+            <PhaseProgress active={active} complete={isComplete} />
             <span className="hidden items-center gap-2 text-[9px] uppercase tracking-[0.16em] text-white/45 md:inline-flex">
               Scroll to explore <ArrowDown size={12} aria-hidden="true" />
             </span>
           </div>
-          <p className="absolute bottom-[6.7%] right-[6vw] text-right text-[8px] uppercase tracking-[0.13em] text-white/40 sm:right-[7vw] sm:text-[9px]">
+          <p className="absolute bottom-[6.7%] right-[6vw] hidden text-right text-[8px] uppercase tracking-[0.13em] text-white/40 xl:block xl:right-[7vw] xl:text-[9px]">
             Illustrative laboratory visualization
           </p>
         </div>
@@ -284,6 +317,14 @@ export function LabStorySection() {
           className="pointer-events-none absolute inset-0 z-[5] bg-[radial-gradient(circle_at_center,transparent_20%,var(--story-bg)_120%)]"
           style={{ opacity: isComplete ? 0.12 : 0.3 }}
         />
+        <div
+          ref={lensRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[15] opacity-0"
+          style={{ background: "radial-gradient(circle at center, transparent 0%, transparent 13%, rgba(2, 8, 10, .48) 17%, rgba(2, 8, 10, .96) 27%, rgba(2, 8, 10, .64) 46%, transparent 75%)" }}
+        >
+          <span className="absolute left-1/2 top-1/2 size-[min(58vw,72vh)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 shadow-[0_0_60px_18px_rgba(0,0,0,.5)]" />
+        </div>
       </div>
     </section>
   );

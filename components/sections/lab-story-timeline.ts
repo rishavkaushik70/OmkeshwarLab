@@ -37,5 +37,5 @@ export function getLabStoryPhase(progress: number) {
 }
 
 export function getLabStoryCopyIndex(progress: number) {
-  return progress >= 0.91 ? 4 : getLabStoryPhase(progress);
+  return progress >= 0.984 ? 4 : getLabStoryPhase(progress);
 }

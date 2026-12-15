@@ -13,7 +13,7 @@ const quickLinks = [
   { label: "About Us", href: "#about" },
   { label: "Our Tests", href: "#popular-tests" },
   { label: "Health Packages", href: "#health-packages" },
-  { label: "Home Collection", href: "#home-collection" },
+  { label: "Home Collection", href: "#home-collection-form" },
 ];
 
 const serviceLinks = [

@@ -10,7 +10,7 @@ const links = [
   { label: "Home", href: "#home" },
   { label: "Our Tests", href: "#popular-tests" },
   { label: "Health Packages", href: "#health-packages" },
-  { label: "Home Collection", href: "#home-collection" },
+  { label: "Home Collection", href: "#home-collection-form" },
   { label: "About Us", href: "#about" },
   { label: "Contact", href: "#contact" },
 ];
@@ -28,7 +28,7 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/95 backdrop-blur-md">
+    <header onKeyDown={closeOnEscape} className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/95 backdrop-blur-md">
       <div className="page-shell flex h-[78px] items-center justify-between gap-4 lg:h-[86px]">
         <a href="#home" className="focus-ring flex shrink-0 items-center gap-3 rounded-sm" aria-label="Omkareshwar Lab home">
           <span className="flex size-10 items-center justify-center border border-[var(--border)] bg-[var(--primary)] text-[var(--background)] sm:size-11">
@@ -64,7 +64,6 @@ export function Navbar() {
           <motion.nav
             id="mobile-navigation"
             aria-label="Mobile navigation"
-            onKeyDown={closeOnEscape}
             initial={reduceMotion ? false : { opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}

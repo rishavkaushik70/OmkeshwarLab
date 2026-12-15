@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ReactNode } from "react";
 
 type Props = {
   children: ReactNode;
@@ -16,8 +16,8 @@ export class LabStoryErrorBoundary extends Component<Props, State> {
     return { failed: true };
   }
 
-  componentDidCatch(_error: Error, _errorInfo: ErrorInfo) {
-    // The visual fallback keeps the rest of the homepage usable if WebGL or an asset fails.
+  componentDidCatch(error: Error) {
+    if (process.env.NODE_ENV === "development") console.error("Lab story WebGL scene failed to render:", error);
   }
 
   render() {
